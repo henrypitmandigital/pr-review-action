@@ -97,16 +97,18 @@ virtualenv under `runner.temp` (outside the workspace) and installs
 `pr-agent==<version>` from PyPI with the dependency set upstream locks for that
 release: its `uv.lock` at the release tag, exported by the uv version that
 release's `pyproject.toml` requires and installed with `--require-hashes`.
-A finished install is kept once per runner in its tool cache
-(`$RUNNER_TOOL_CACHE/pr-agent/`, where setup-python already keeps the
-interpreter) and the job's virtualenv is a link to it, so only a runner's first
-job installs (about 30 seconds) and later ones reuse it in under a second. The
-cache key covers the install script, `lib/pr-agent.env`, the exact interpreter
-and the machine, so any change installs afresh; a job waits on a `flock` while
-another installs the same key, an unfinished install is never reused, and
-installs unused for 14 days are removed. The tool cache is trusted exactly as
-far as the interpreter setup-python takes from it. Without a tool cache or
-`flock`, it installs into `runner.temp` as before.
+Each repository keeps the finished install in its own `actions/cache` entry,
+so only the first job for a given key installs (about 30 seconds) and later
+jobs, hosted or self-hosted, restore it in a few seconds.
+[`lib/pr-agent-cache-key.sh`](lib/pr-agent-cache-key.sh) keys it on the
+install script, `lib/pr-agent.env`, upstream's `uv.lock` at the release tag
+(fetched each run, so a moved tag never reuses an old install) and the exact
+interpreter, and the install script keeps a restored virtualenv only when it
+holds this release built from that lock; anything else is rebuilt. A cache
+entry is written only by the same repository, on the same branch or its
+default branch: `/review` runs on the default branch, so pull request branches
+cannot change what it restores. Restoring and saving are best effort; a miss
+or a cache outage just installs as before.
 `review` then runs `python -I -m pr_agent.servers.github_action_runner`, the
 module PR-Agent's own GitHub Action runs, with the same settings as before;
 `renew` and `calibrate` run the evaluation observer in the same virtualenv.
