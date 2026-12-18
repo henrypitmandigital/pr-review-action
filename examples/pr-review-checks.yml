@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 10
     steps:
       # No secrets and no paid calls: safe on pull requests.
-      - uses: OWNER/pr-review/checks@v1
+      - uses: OWNER/pr-review/checks@COMMIT_SHA
         with:
           # Empty uses config.json max_call_usd; a value can only lower it.
           max-call-usd: ${{ vars.PR_REVIEW_MAX_CALL_USD }}

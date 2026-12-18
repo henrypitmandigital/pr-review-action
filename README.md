@@ -82,19 +82,74 @@ Controls carried by every repository:
    - `renew` takes `package-manager: pnpm` where npm must not be used (pnpm
      must already be on PATH).
 6. **Workflows.** Copy the three files in [`examples/`](examples/) into
-   `.github/workflows/` and replace `OWNER` with the account hosting these
-   actions. Adjust `runs-on`, `environment` or timeouts as the
+   `.github/workflows/`, replace `OWNER` with the account hosting these
+   actions and `COMMIT_SHA` with the full commit SHA you pin. Adjust `runs-on`, `environment` or timeouts as the
    repository's own rules require; the actions do not depend on them.
 7. **`.pr_agent.toml` (optional).** Native PR-Agent settings; the `checks`
    action rejects unknown keys and values that disagree with the config.
 
+## PR-Agent runtime
+
+PR-Agent runs natively, with no Docker, exactly as released: each job that needs
+it sets up Python with `actions/setup-python` and runs
+[`lib/install-pr-agent.sh`](lib/install-pr-agent.sh), which creates a fresh
+virtualenv under `runner.temp` (outside the workspace) and installs
+`pr-agent==<version>` from PyPI with the dependency set upstream locks for that
+release: its `uv.lock` at the release tag, exported by the uv version that
+release's `pyproject.toml` requires and installed with `--require-hashes`.
+Each repository keeps the finished install in its own `actions/cache` entry,
+so only the first job for a given key installs (about 30 seconds) and later
+jobs, hosted or self-hosted, restore it in a few seconds.
+[`lib/pr-agent-cache-key.sh`](lib/pr-agent-cache-key.sh) keys it on the
+install script, `lib/pr-agent.env`, upstream's `uv.lock` at the release tag
+(fetched each run, so a moved tag never reuses an old install), the exact
+interpreter and the runner kind (hosted or self-hosted). The install script
+keeps a restored virtualenv only after an exact, complete cache hit that holds
+this release built from that lock; anything else is rebuilt.
+
+Who can change what a restore runs: GitHub keeps each repository's caches
+apart and lets a run read only its own branch's, its pull request's base
+branch's and the default branch's, so other repositories and pull request
+branches cannot write what the default branch restores. Any job that runs on the
+default branch can write it, and a cache restore can write files anywhere the
+runner user can, not only into the cached path, so no check inside the job can
+stand in for that. A restore is therefore trusted exactly as far as every job
+on the calling repository's default branch: none of them may run unreviewed
+code (for example a dispatched workflow that checks out and runs a commit
+before confirming it is on the default branch). On a self-hosted runner the
+trust also extends to every job that can run on that host, since such a job
+can change a virtualenv before it is saved; after an incident on the host,
+delete the repository's caches (`gh cache delete --all`). The same holds for
+every other cache those jobs restore. Restoring and saving are best effort; a miss
+or a cache outage just installs as before.
+`review` then runs `python -I -m pr_agent.servers.github_action_runner`, the
+module PR-Agent's own GitHub Action runs, with the same settings as before;
+`renew` and `calibrate` run the evaluation observer in the same virtualenv.
+The `checks` action reads the released wheel (unpacked, never imported) to
+validate `.pr_agent.toml`.
+
+Every Python runs isolated (`-I`) from `runner.temp`, so nothing in a reused
+self-hosted workspace can shadow a module, and PR-Agent's config loader, which
+walks up from the working directory to a `.git`, never reads a checkout's
+`pyproject.toml`.
+
+The PR-Agent version and the Python minor (3.12: tested upstream, preinstalled
+on GitHub-hosted runners and in the self-hosted pool's tool cache) are in
+[`lib/pr-agent.env`](lib/pr-agent.env); upgrading PR-Agent is a change to
+`pr_agent_version` there, and nothing else. Runners need network access to
+PyPI, `raw.githubusercontent.com` and, for setup-python's first install of a
+Python version, GitHub. Evidence keys name the version, the Python minor and
+the sha256 of the installed lock, so any change re-evaluates rather than
+reusing earlier evidence.
+
 ## Versioning
 
-Callers pin `@v1` (or a full commit SHA). Changes land on `main` through pull
-requests with green CI; `v1` moves only to a reviewed `main` commit, and a
-breaking change gets `v2`. Changing reviewer code, the evaluated profile or a
-repository's fixtures changes the stored fingerprints, so an existing
-qualified policy is ignored and the baseline reviews until the next renewal.
+Callers pin a full commit SHA of this repository; it has no release tags.
+Changes land on `main` through pull requests with green CI, and a caller moves
+to a new reviewed `main` commit by changing its SHA. Changing reviewer code,
+the evaluated profile, the PR-Agent runtime or a repository's fixtures changes
+the stored fingerprints, so an existing qualified policy is ignored and the
+baseline reviews until the next renewal.
 
 ## Development
 

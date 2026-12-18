@@ -1,16 +1,19 @@
-"""Read-only compatibility checks against the exact v0.46.0 source, no imports/inference.
+"""Read-only compatibility checks against the released PR-Agent wheel that
+lib/pr-agent.env pins, unpacked by lib/download-pr-agent.sh. Nothing is imported.
 
-Usage: compatibility.py <pr-agent-source> [.pr_agent.toml] [config.json]
+Usage: compatibility.py <unpacked-wheel> [.pr_agent.toml] [config.json]
 """
 from pathlib import Path
 import json
-import subprocess
 import sys
 import tomllib
 
+pins = dict(line.split('=', 1) for line in (Path(__file__).parent / 'pr-agent.env').read_text().splitlines()
+            if line and not line.startswith('#'))
+version = pins['pr_agent_version'].strip()
 source = Path(sys.argv[1])
-sha = subprocess.check_output(['git', '-C', str(source), 'rev-parse', 'HEAD'], text=True).strip()
-assert sha == '1d01f24f455bb879c1d9c557ad7de3d72dcc7975', 'Unexpected PR-Agent source'
+metadata = (source / f'pr_agent-{version}.dist-info/METADATA').read_text()
+assert f'\nVersion: {version}\n' in metadata, 'Unpacked wheel is not the pinned PR-Agent release'
 settings = tomllib.loads((source / 'pr_agent/settings/configuration.toml').read_text())
 # The caller's .pr_agent.toml is optional; when present it must use only native
 # keys and agree with the repository's PR-review config.
@@ -49,4 +52,4 @@ assert 'reasoning_effort = "none" keeps reasoning disabled' in (source / 'pr_age
 assert 'show_run_details' in reviewer and 'output_run_details' in reviewer
 assert 'self.repo_obj.get_contents(".pr_agent.toml")' in provider
 assert 'get_config_branch()' in provider
-print('PR-Agent v0.46.0: routing, native configuration keys, credentials and run-details compatible')
+print(f'PR-Agent {version}: routing, native configuration keys, credentials and run-details compatible')

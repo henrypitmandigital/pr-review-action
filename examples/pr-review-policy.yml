@@ -34,7 +34,7 @@ jobs:
       contents: write
       actions: read # verifies a failed run before resuming its claim
     steps:
-      - uses: OWNER/pr-review/renew@v1
+      - uses: OWNER/pr-review/renew@COMMIT_SHA
         with:
           openrouter-api-key: ${{ secrets.OPENROUTER_API_KEY }}
           typesafe-api-key: ${{ secrets.TYPESAFE_API_KEY }}

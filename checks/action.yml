@@ -38,28 +38,20 @@ runs:
           console.log(`Config valid; suite has ${suite.cases.length} cases, ready=${suite.ready}.`);
         '
 
-    - name: Pinned PR-Agent source version
-      id: pins
+    # The released PR-Agent wheel (lib/pr-agent.env), unpacked and read as
+    # text; nothing in it is imported. Python runs isolated from runner.temp.
+    - name: Download the released PR-Agent wheel
       shell: bash
-      working-directory: ${{ github.action_path }}/../lib
-      env:
-        PR_REVIEW_CONFIG: ${{ github.workspace }}/.pr-review/head/${{ inputs.config-dir }}/config.json
-      run: node --input-type=module -e 'const { SOURCE_SHA } = await import("./gate.mjs"); console.log(`source_sha=${SOURCE_SHA}`)' >> "$GITHUB_OUTPUT"
-
-    - name: Checkout native compatibility source
-      uses: actions/checkout@v5
-      with:
-        repository: The-PR-Agent/pr-agent
-        ref: ${{ steps.pins.outputs.source_sha }}
-        path: .pr-review/pr-agent
-        persist-credentials: false
+      working-directory: ${{ runner.temp }}
+      run: bash "$GITHUB_ACTION_PATH/../lib/download-pr-agent.sh" "$RUNNER_TEMP/pr-agent-wheel"
 
     - name: Validate .pr_agent.toml and native PR-Agent controls
       shell: bash
+      working-directory: ${{ runner.temp }}
       run: >-
-        PYTHONDONTWRITEBYTECODE=1 python3 "$GITHUB_ACTION_PATH/../lib/compatibility.py"
-        .pr-review/pr-agent .pr-review/head/.pr_agent.toml
-        ".pr-review/head/$CONFIG_DIR/config.json"
+        python3 -I -B "$GITHUB_ACTION_PATH/../lib/compatibility.py"
+        "$RUNNER_TEMP/pr-agent-wheel/src" "$GITHUB_WORKSPACE/.pr-review/head/.pr_agent.toml"
+        "$GITHUB_WORKSPACE/.pr-review/head/$CONFIG_DIR/config.json"
       env:
         CONFIG_DIR: ${{ inputs.config-dir }}
 

@@ -32,7 +32,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: OWNER/pr-review/calibrate@v1
+      - uses: OWNER/pr-review/calibrate@COMMIT_SHA
         with:
           mode: ${{ inputs.mode }}
           budget-usd: ${{ inputs.budget_usd }}

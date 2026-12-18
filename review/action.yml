@@ -63,6 +63,63 @@ runs:
         sparse-checkout: ${{ inputs.config-dir }}
         sparse-checkout-cone-mode: false
 
+    # The released PR-Agent, installed natively from PyPI into a virtualenv
+    # outside the workspace, with upstream's own lock for that release
+    # (lib/pr-agent.env, lib/install-pr-agent.sh). No container. Installed
+    # before selection, whose evidence keys name the installed lock. Every
+    # Python here runs isolated (-I) from runner.temp, so nothing in the
+    # reused workspace is ever on its import path.
+    - name: Pinned PR-Agent release
+      id: runtime
+      if: steps.authorize.outputs.allowed == 'true' && inputs.authorize-only != 'true'
+      shell: bash
+      run: grep -E '^[a-z_]+=' "$GITHUB_ACTION_PATH/../lib/pr-agent.env" >> "$GITHUB_OUTPUT"
+
+    - name: Set up Python
+      if: steps.authorize.outputs.allowed == 'true' && inputs.authorize-only != 'true'
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: ${{ steps.runtime.outputs.python_version }}
+
+    # The repository's own actions/cache entry for the installed PR-Agent. Only
+    # jobs on this repository's default branch can write what this run reads,
+    # and a restore is trusted as far as every such job (README, "PR-Agent
+    # runtime"). A complete restore of this release skips the install;
+    # anything else is rebuilt.
+    - name: PR-Agent cache key
+      if: steps.authorize.outputs.allowed == 'true' && inputs.authorize-only != 'true'
+      id: pr-agent-key
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      run: bash "$GITHUB_ACTION_PATH/../lib/pr-agent-cache-key.sh"
+
+    - name: Restore the installed PR-Agent
+      if: steps.authorize.outputs.allowed == 'true' && inputs.authorize-only != 'true'
+      id: pr-agent-cache
+      uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      env:
+        SEGMENT_DOWNLOAD_TIMEOUT_MINS: '2'
+      with:
+        path: ${{ runner.temp }}/pr-agent-venv
+        key: ${{ steps.pr-agent-key.outputs.key }}
+
+    - name: Install the released PR-Agent
+      if: steps.authorize.outputs.allowed == 'true' && inputs.authorize-only != 'true'
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      env:
+        PR_AGENT_VENV: ${{ runner.temp }}/pr-agent-venv
+        PR_AGENT_LOCK_SHA: ${{ steps.pr-agent-key.outputs.lock_sha }}
+        PR_AGENT_CACHE_HIT: ${{ steps.pr-agent-cache.outputs.cache-hit }}
+      run: bash "$GITHUB_ACTION_PATH/../lib/install-pr-agent.sh" "$PR_AGENT_VENV"
+
+    - name: Save the installed PR-Agent
+      if: steps.authorize.outputs.allowed == 'true' && inputs.authorize-only != 'true' && steps.pr-agent-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      with:
+        path: ${{ runner.temp }}/pr-agent-venv
+        key: ${{ steps.pr-agent-key.outputs.key }}
+
     - name: Load accepted baseline or the period's qualified reviewer
       id: select
       if: steps.authorize.outputs.allowed == 'true' && inputs.authorize-only != 'true'
@@ -71,6 +128,7 @@ runs:
         PR_REVIEW_LIB: ${{ github.action_path }}/../lib
         PR_REVIEW_CONFIG: .pr-review/trusted/${{ inputs.config-dir }}/config.json
         PR_REVIEW_MAX_CALL_USD: ${{ inputs.max-call-usd }}
+        PR_AGENT_VENV: ${{ runner.temp }}/pr-agent-venv
       with:
         github-token: ${{ inputs.github-token }}
         script: |
@@ -89,10 +147,16 @@ runs:
             core.setFailed(`PR-review config invalid: ${error.message}. No PR-Agent review was invoked.`);
           }
 
-    # PR-Agent reads PR contents via GitHub, never executes them.
+    # PR-Agent reads PR contents via GitHub, never executes them. This is the
+    # module PR-Agent's own GitHub Action runs. It runs isolated (-I) from
+    # runner.temp, which holds no .git: PR-Agent's config loader walks up from
+    # the working directory to a .git and would load a checkout's
+    # pyproject.toml [tool.pr-agent]. It reads the event from GITHUB_EVENT_PATH.
     - name: Review with PR-Agent through OpenRouter
       if: steps.authorize.outputs.allowed == 'true' && inputs.authorize-only != 'true' && steps.select.outputs.model != ''
-      uses: The-PR-Agent/pr-agent@v0.46.0
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      run: '"$PR_AGENT_VENV/bin/python" -I -m pr_agent.servers.github_action_runner'
       env:
         CONFIG__OUTPUT_RUN_DETAILS: 'true'
         CONFIG__FALLBACK_MODELS: '[]'
@@ -112,7 +176,7 @@ runs:
         CONFIG__USE_GLOBAL_SETTINGS_FILE: 'false'
         CONFIG__ENABLE_PER_DIRECTORY_SETTINGS: 'false'
         CONFIG__ENABLE_AUTO_APPROVAL: 'false'
-        # Native v0.46.0 control: inference failure must fail the action.
+        # Native PR-Agent control: inference failure must fail the action.
         CONFIG__PROPAGATE_TOOL_ERRORS: 'true'
         CONFIG__NUM_RETRIES: '0'
         CONFIG__RETRY_SAME_MODEL_ON_TIMEOUT: 'false'
@@ -122,3 +186,8 @@ runs:
         GITHUB_ACTION_CONFIG.HANDLE_PUSH_TRIGGER: 'false'
         GITHUB_ACTION_CONFIG.REVIEW_COMMANDS: '[]'
         MODEL_ROUTING__ENABLE: 'false'
+        # As PR-Agent's own action and image set them.
+        ARTIFACT_PATH: ''
+        ARTIFACT_INSTRUCTIONS: ''
+        LITELLM_LOCAL_MODEL_COST_MAP: 'True'
+        PR_AGENT_VENV: ${{ runner.temp }}/pr-agent-venv
