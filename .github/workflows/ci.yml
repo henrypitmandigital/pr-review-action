@@ -54,7 +54,14 @@ jobs:
           PR_AGENT_VERSION: ${{ steps.runtime.outputs.pr_agent_version }}
           PR_AGENT_VENV: ${{ runner.temp }}/pr-agent-venv
         run: |
-          bash "$GITHUB_WORKSPACE/lib/install-pr-agent.sh" "$PR_AGENT_VENV"
+          bash "$GITHUB_WORKSPACE/lib/install-pr-agent.sh" "$PR_AGENT_VENV" | tee first.log
+          grep -q "installed with upstream's uv.lock" first.log
+          # A second job on the same runner reuses the finished install.
+          start=$SECONDS
+          bash "$GITHUB_WORKSPACE/lib/install-pr-agent.sh" "$PR_AGENT_VENV" | tee second.log
+          grep -q "reused from the runner tool cache" second.log
+          test $((SECONDS - start)) -le 5
+          test -L "$PR_AGENT_VENV"
           "$PR_AGENT_VENV/bin/python" -I -m pip show pr-agent | grep -x "Version: $PR_AGENT_VERSION"
           "$PR_AGENT_VENV/bin/python" -I --version
       - name: Keyless preflight, CLI and GitHub Action entrypoint

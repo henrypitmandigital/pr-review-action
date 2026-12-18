@@ -97,6 +97,16 @@ virtualenv under `runner.temp` (outside the workspace) and installs
 `pr-agent==<version>` from PyPI with the dependency set upstream locks for that
 release: its `uv.lock` at the release tag, exported by the uv version that
 release's `pyproject.toml` requires and installed with `--require-hashes`.
+A finished install is kept once per runner in its tool cache
+(`$RUNNER_TOOL_CACHE/pr-agent/`, where setup-python already keeps the
+interpreter) and the job's virtualenv is a link to it, so only a runner's first
+job installs (about 30 seconds) and later ones reuse it in under a second. The
+cache key covers the install script, `lib/pr-agent.env`, the exact interpreter
+and the machine, so any change installs afresh; a job waits on a `flock` while
+another installs the same key, an unfinished install is never reused, and
+installs unused for 14 days are removed. The tool cache is trusted exactly as
+far as the interpreter setup-python takes from it. Without a tool cache or
+`flock`, it installs into `runner.temp` as before.
 `review` then runs `python -I -m pr_agent.servers.github_action_runner`, the
 module PR-Agent's own GitHub Action runs, with the same settings as before;
 `renew` and `calibrate` run the evaluation observer in the same virtualenv.
