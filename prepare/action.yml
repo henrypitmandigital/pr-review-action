@@ -1,0 +1,69 @@
+name: PR-Agent install cache
+description: >-
+  Install the released PR-Agent and save it to the repository's actions/cache,
+  so `review` restores it instead of installing. `/review` runs on
+  issue_comment, which GitHub lets read the cache but never write it, so call
+  this from a workflow on `schedule`, `workflow_dispatch` and `push` to the
+  default branch, with `permissions: {}`, on the same runners as `review`.
+  It needs no secret and runs no pull request code.
+runs:
+  using: composite
+  steps:
+    - name: Pinned PR-Agent release
+      id: runtime
+      shell: bash
+      run: grep -E '^[a-z_]+=' "$GITHUB_ACTION_PATH/../lib/pr-agent.env" >> "$GITHUB_OUTPUT"
+
+    - name: Set up Python
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: ${{ steps.runtime.outputs.python_version }}
+
+    # The same key, path and checks as `review` (lib/pr-agent-cache-key.sh), so
+    # what this saves is what `review` restores.
+    - name: PR-Agent cache key
+      id: pr-agent-key
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      run: bash "$GITHUB_ACTION_PATH/../lib/pr-agent-cache-key.sh"
+
+    - name: Restore the installed PR-Agent
+      if: steps.pr-agent-key.outputs.cacheable == 'true'
+      id: pr-agent-cache
+      uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      env:
+        SEGMENT_DOWNLOAD_TIMEOUT_MINS: '2'
+      with:
+        path: ${{ steps.pr-agent-key.outputs.path }}
+        key: ${{ steps.pr-agent-key.outputs.key }}
+
+    - name: Install the released PR-Agent
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      env:
+        PR_AGENT_VENV: ${{ runner.temp }}/pr-agent-venv
+        PR_AGENT_LOCK_SHA: ${{ steps.pr-agent-key.outputs.lock_sha }}
+        PR_AGENT_CACHE_HIT: ${{ steps.pr-agent-cache.outputs.cache-hit }}
+      run: bash "$GITHUB_ACTION_PATH/../lib/install-pr-agent.sh" "$PR_AGENT_VENV"
+
+    - name: Save the installed PR-Agent
+      if: steps.pr-agent-cache.outputs.cache-hit != 'true' && steps.pr-agent-key.outputs.cacheable == 'true' && contains(fromJSON('["push","schedule","workflow_dispatch","repository_dispatch"]'), github.event_name)
+      uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      with:
+        path: ${{ steps.pr-agent-key.outputs.path }}
+        key: ${{ steps.pr-agent-key.outputs.key }}
+
+    - name: Report
+      shell: bash
+      env:
+        CACHEABLE: ${{ steps.pr-agent-key.outputs.cacheable }}
+        HIT: ${{ steps.pr-agent-cache.outputs.cache-hit }}
+        KEY: ${{ steps.pr-agent-key.outputs.key }}
+      run: |
+        if [ "$CACHEABLE" != true ]; then
+          echo "::warning::This runner's workspace and runner.temp do not match the cache path; review installs on every run here."
+        elif [ "$HIT" = true ]; then
+          echo "PR-Agent already cached under $KEY"
+        else
+          echo "PR-Agent cached under $KEY"
+        fi

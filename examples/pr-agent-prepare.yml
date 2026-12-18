@@ -1,0 +1,26 @@
+# .github/workflows/pr-agent-prepare.yml
+name: PR-Agent install cache
+
+# issue_comment runs (/review) can only read the Actions cache, so this keeps
+# the installed PR-Agent there for them. Daily also keeps the entry from
+# expiring (GitHub drops entries unused for 7 days).
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pr-agent-prepare
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    # The same runners as the review job, so the cache key matches.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: OWNER/pr-review/prepare@COMMIT_SHA
