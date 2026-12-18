@@ -4,10 +4,7 @@
 # The key covers install-pr-agent.sh, pr-agent.env, upstream's uv.lock at the
 # release tag (fetched now, so a moved tag never reuses an old install) and the
 # exact interpreter, machine and runner kind (hosted or self-hosted), so any
-# change installs afresh. It also mixes in a hash of PR_AGENT_CACHE_SECRET (the
-# caller's OpenRouter key), so rotating that key starts a new entry. Keys show
-# in logs, so this is not what protects a restore: lib/venv-hmac.py is. The
-# secret itself is never printed.
+# change installs afresh.
 # Run from runner.temp after actions/setup-python; Python runs isolated (-I).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -19,7 +16,6 @@ digest="$(
     cat "$here/pr-agent.env" "$here/install-pr-agent.sh"
     echo "$lock_sha"
     echo "${RUNNER_ENVIRONMENT:-} ${RUNNER_OS:-} ${RUNNER_ARCH:-} ${ImageOS:-}"
-    printf '%s' "${PR_AGENT_CACHE_SECRET:-}" | sha256sum
     python -I -c 'import os, platform, sys; print(os.path.realpath(sys.executable), sys.version, platform.machine())'
   } | sha256sum | cut -c1-24
 )"

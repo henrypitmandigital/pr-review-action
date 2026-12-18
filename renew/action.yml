@@ -103,17 +103,16 @@ runs:
       with:
         python-version: ${{ steps.claim.outputs.python_version }}
 
-    # The repository's own actions/cache entry for the installed PR-Agent: only
-    # this repository can write it, and the install script reuses a restore
-    # only when its signature, made with the OpenRouter key, checks out
-    # (lib/venv-hmac.py). Anything else is rebuilt.
+    # The repository's own actions/cache entry for the installed PR-Agent. Only
+    # jobs on this repository's default branch can write what this run reads,
+    # and a restore is trusted as far as every such job (README, "PR-Agent
+    # runtime"). A complete restore of this release skips the install;
+    # anything else is rebuilt.
     - name: PR-Agent cache key
       if: steps.claim.outputs.due == 'true' && steps.claim.outputs.evaluation_ready == 'true'
       id: pr-agent-key
       shell: bash
       working-directory: ${{ runner.temp }}
-      env:
-        PR_AGENT_CACHE_SECRET: ${{ inputs.openrouter-api-key }}
       run: bash "$GITHUB_ACTION_PATH/../lib/pr-agent-cache-key.sh"
 
     - name: Restore the installed PR-Agent
@@ -138,7 +137,6 @@ runs:
         PR_AGENT_VENV: ${{ runner.temp }}/pr-agent-venv
         PR_AGENT_LOCK_SHA: ${{ steps.pr-agent-key.outputs.lock_sha }}
         PR_AGENT_CACHE_HIT: ${{ steps.pr-agent-cache.outputs.cache-hit }}
-        PR_AGENT_CACHE_SECRET: ${{ inputs.openrouter-api-key }}
         EVALUATION_READY: ${{ steps.claim.outputs.evaluation_ready }}
         PACKAGE_MANAGER: ${{ inputs.package-manager }}
       run: |
@@ -154,8 +152,8 @@ runs:
           # outside the workspace, as review installs it.
           bash "$GITHUB_ACTION_PATH/../lib/install-pr-agent.sh" "$PR_AGENT_VENV"
           # No keys for this preflight: the released package's retry bound and CLI.
-          "$PR_AGENT_VENV/bin/python" -I -B -c 'from pr_agent.algo.ai_handlers.litellm_ai_handler import MODEL_RETRIES; assert MODEL_RETRIES <= 2'
-          "$PR_AGENT_VENV/bin/python" -I -B -m pr_agent.cli --help
+          "$PR_AGENT_VENV/bin/python" -I -c 'from pr_agent.algo.ai_handlers.litellm_ai_handler import MODEL_RETRIES; assert MODEL_RETRIES <= 2'
+          "$PR_AGENT_VENV/bin/python" -I -m pr_agent.cli --help
         fi
 
     - name: Save the installed PR-Agent

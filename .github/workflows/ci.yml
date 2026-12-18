@@ -51,8 +51,6 @@ jobs:
       - name: PR-Agent cache key
         id: pr-agent-key
         working-directory: ${{ runner.temp }}
-        env:
-          PR_AGENT_CACHE_SECRET: ci-public-stand-in
         run: bash "$GITHUB_WORKSPACE/lib/pr-agent-cache-key.sh"
       # Always a fresh install here, so upstream or PyPI drift shows on every
       # PR; native-pr-agent-restore proves the restore.
@@ -62,11 +60,10 @@ jobs:
           PR_AGENT_VERSION: ${{ steps.runtime.outputs.pr_agent_version }}
           PR_AGENT_VENV: ${{ runner.temp }}/pr-agent-venv
           PR_AGENT_LOCK_SHA: ${{ steps.pr-agent-key.outputs.lock_sha }}
-          PR_AGENT_CACHE_SECRET: ci-public-stand-in
         run: |
           bash "$GITHUB_WORKSPACE/lib/install-pr-agent.sh" "$PR_AGENT_VENV"
-          "$PR_AGENT_VENV/bin/python" -I -B -m pip show pr-agent | grep -x "Version: $PR_AGENT_VERSION"
-          "$PR_AGENT_VENV/bin/python" -I -B --version
+          "$PR_AGENT_VENV/bin/python" -I -m pip show pr-agent | grep -x "Version: $PR_AGENT_VERSION"
+          "$PR_AGENT_VENV/bin/python" -I --version
       - name: Save the installed PR-Agent
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
@@ -119,8 +116,6 @@ jobs:
       - name: PR-Agent cache key
         id: pr-agent-key
         working-directory: ${{ runner.temp }}
-        env:
-          PR_AGENT_CACHE_SECRET: ci-public-stand-in
         run: bash "$GITHUB_WORKSPACE/lib/pr-agent-cache-key.sh"
       - name: Restore the installed PR-Agent
         id: pr-agent-cache
@@ -137,13 +132,12 @@ jobs:
         env:
           PR_AGENT_VENV: ${{ runner.temp }}/pr-agent-venv
           PR_AGENT_LOCK_SHA: ${{ steps.pr-agent-key.outputs.lock_sha }}
-          PR_AGENT_CACHE_SECRET: ci-public-stand-in
           PR_AGENT_CACHE_HIT: ${{ steps.pr-agent-cache.outputs.cache-hit }}
         run: |
           set -o pipefail
           start=$SECONDS
           bash "$GITHUB_WORKSPACE/lib/install-pr-agent.sh" "$PR_AGENT_VENV" | tee install.log
-          grep -q "restored from the repository's cache (.*signature checked)" install.log
+          grep -q "restored from the repository's cache" install.log
           test $((SECONDS - start)) -le 5
           "$PR_AGENT_VENV/bin/python" -I -c 'from pr_agent.algo.ai_handlers.litellm_ai_handler import MODEL_RETRIES; assert MODEL_RETRIES <= 2'
           env -u GITHUB_EVENT_NAME "$PR_AGENT_VENV/bin/python" -I -m pr_agent.servers.github_action_runner | grep -x 'GITHUB_EVENT_NAME not set'
