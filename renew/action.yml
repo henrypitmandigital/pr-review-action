@@ -104,20 +104,24 @@ runs:
         python-version: ${{ steps.claim.outputs.python_version }}
 
     # The repository's own actions/cache entry for the installed PR-Agent: only
-    # this repository's runs on the same branch or its default branch can write
-    # what this run reads, unlike a cache shared on the runner. A restore skips
-    # the install; anything that does not match is rebuilt.
+    # this repository's jobs that hold its OpenRouter key can name the entry
+    # (lib/pr-agent-cache-key.sh), unlike a cache shared on the runner. A
+    # complete restore skips the install; anything else is rebuilt.
     - name: PR-Agent cache key
       if: steps.claim.outputs.due == 'true' && steps.claim.outputs.evaluation_ready == 'true'
       id: pr-agent-key
       shell: bash
       working-directory: ${{ runner.temp }}
+      env:
+        PR_AGENT_CACHE_SECRET: ${{ inputs.openrouter-api-key }}
       run: bash "$GITHUB_ACTION_PATH/../lib/pr-agent-cache-key.sh"
 
     - name: Restore the installed PR-Agent
       if: steps.claim.outputs.due == 'true' && steps.claim.outputs.evaluation_ready == 'true'
       id: pr-agent-cache
       uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      env:
+        SEGMENT_DOWNLOAD_TIMEOUT_MINS: '2'
       with:
         path: ${{ runner.temp }}/pr-agent-venv
         key: ${{ steps.pr-agent-key.outputs.key }}
@@ -133,6 +137,7 @@ runs:
         SDK: ${{ steps.claim.outputs.sdk }}
         PR_AGENT_VENV: ${{ runner.temp }}/pr-agent-venv
         PR_AGENT_LOCK_SHA: ${{ steps.pr-agent-key.outputs.lock_sha }}
+        PR_AGENT_CACHE_HIT: ${{ steps.pr-agent-cache.outputs.cache-hit }}
         EVALUATION_READY: ${{ steps.claim.outputs.evaluation_ready }}
         PACKAGE_MANAGER: ${{ inputs.package-manager }}
       run: |

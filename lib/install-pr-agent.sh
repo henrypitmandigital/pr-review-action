@@ -8,14 +8,15 @@
 # entry, keyed by lib/pr-agent-cache-key.sh on this script, pr-agent.env,
 # upstream's uv.lock and the exact interpreter. A restored <venv> is kept only
 # when it holds this release built from that lock (PR_AGENT_LOCK_SHA, from the
-# key script); anything else is rebuilt from scratch.
+# key script) and actions/cache reported an exact, complete hit
+# (PR_AGENT_CACHE_HIT=true); anything else is rebuilt from scratch.
 # Run from runner.temp, never a workspace; every Python runs isolated (-I).
 # Usage: install-pr-agent.sh <venv>   (uses `python` from actions/setup-python)
 set -euo pipefail
 venv="${1:?usage: install-pr-agent.sh <venv>}"
 version="$(sed -n 's/^pr_agent_version=//p' "$(dirname "${BASH_SOURCE[0]}")/pr-agent.env")"
 
-if [ -n "${PR_AGENT_LOCK_SHA:-}" ] &&
+if [ "${PR_AGENT_CACHE_HIT:-}" = true ] && [ -n "${PR_AGENT_LOCK_SHA:-}" ] &&
   [ "$(cat "$venv/pr-agent-uv-lock.sha256" 2>/dev/null)" = "$PR_AGENT_LOCK_SHA" ] &&
   "$venv/bin/python" -I -c 'import sys, importlib.metadata as m; sys.exit(m.version("pr-agent") != sys.argv[1])' "$version" 2>/dev/null; then
   echo "pr-agent $version restored from the repository's cache (uv.lock sha256 $PR_AGENT_LOCK_SHA)"
@@ -43,4 +44,9 @@ python -I -m venv --clear "$venv"
 "$venv/bin/python" -I -m pip check --disable-pip-version-check
 # Evidence keys name the exact lock installed (lib/pr-agent-run.mjs).
 sha256sum "$lock/uv.lock" | cut -d' ' -f1 >"$venv/pr-agent-uv-lock.sha256"
+# The cache key named the lock the key script fetched; never save another.
+if [ -n "${PR_AGENT_LOCK_SHA:-}" ] && [ "$(cat "$venv/pr-agent-uv-lock.sha256")" != "$PR_AGENT_LOCK_SHA" ]; then
+  echo "::error::upstream's uv.lock for v$version changed during this run; rerun the job"
+  exit 1
+fi
 echo "pr-agent $version installed with upstream's uv.lock (sha256 $(cat "$venv/pr-agent-uv-lock.sha256"))"
