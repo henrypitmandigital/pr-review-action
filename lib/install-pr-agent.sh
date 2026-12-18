@@ -4,17 +4,28 @@
 # tag, exported by the uv version that release requires, installed with
 # hashes. Nothing here changes from one PR-Agent release to the next.
 #
-# The actions restore <venv> first from the repository's own actions/cache
-# entry, keyed by lib/pr-agent-cache-key.sh on this script, pr-agent.env,
-# upstream's uv.lock and the exact interpreter. A restored <venv> is kept only
+# The actions first restore the repository's own actions/cache entry into a
+# stage, which this script moves to <venv>; the entry is keyed by
+# lib/pr-agent-cache-key.sh on this script, pr-agent.env, upstream's uv.lock
+# and the exact interpreter. A restored <venv> is kept only
 # when it holds this release built from that lock (PR_AGENT_LOCK_SHA, from the
 # key script) and actions/cache reported an exact, complete hit
 # (PR_AGENT_CACHE_HIT=true); anything else is rebuilt from scratch.
+# actions/cache restores into a stage in the workspace (PR_AGENT_CACHE_STAGE,
+# from the key script); on a hit it is moved to <venv> first and run only from
+# there. With PR_AGENT_CACHE_SAVE=true a fresh install is copied to the stage
+# for actions/cache to save.
 # Run from runner.temp, never a workspace; every Python runs isolated (-I).
 # Usage: install-pr-agent.sh <venv>   (uses `python` from actions/setup-python)
 set -euo pipefail
 venv="${1:?usage: install-pr-agent.sh <venv>}"
 version="$(sed -n 's/^pr_agent_version=//p' "$(dirname "${BASH_SOURCE[0]}")/pr-agent.env")"
+
+stage="${PR_AGENT_CACHE_STAGE:-}"
+if [ "${PR_AGENT_CACHE_HIT:-}" = true ] && [ -n "$stage" ] && [ -d "$stage" ]; then
+  rm -rf "$venv"
+  mv "$stage" "$venv"
+fi
 
 if [ "${PR_AGENT_CACHE_HIT:-}" = true ] && [ -n "${PR_AGENT_LOCK_SHA:-}" ] &&
   [ "$(cat "$venv/pr-agent-uv-lock.sha256" 2>/dev/null)" = "$PR_AGENT_LOCK_SHA" ] &&
@@ -51,3 +62,7 @@ if [ -n "${PR_AGENT_LOCK_SHA:-}" ] && [ "$(cat "$venv/pr-agent-uv-lock.sha256")"
   echo "::warning::upstream's uv.lock for v$version changed during this run; its cache entry will not be reused"
 fi
 echo "pr-agent $version installed with upstream's uv.lock (sha256 $(cat "$venv/pr-agent-uv-lock.sha256"))"
+if [ "${PR_AGENT_CACHE_SAVE:-}" = true ] && [ -n "$stage" ]; then
+  rm -rf "$stage"
+  cp -a "$venv" "$stage"
+fi

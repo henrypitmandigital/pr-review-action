@@ -85,7 +85,8 @@ runs:
     # jobs on this repository's default branch can write what this run reads,
     # and a restore is trusted as far as every such job (README, "PR-Agent
     # runtime"). A complete restore of this release skips the install;
-    # anything else is rebuilt.
+    # anything else is rebuilt. An issue_comment run can only read the cache,
+    # so the caller's `prepare` workflow fills it.
     - name: PR-Agent cache key
       if: steps.authorize.outputs.allowed == 'true' && inputs.authorize-only != 'true'
       id: pr-agent-key
@@ -100,7 +101,7 @@ runs:
       env:
         SEGMENT_DOWNLOAD_TIMEOUT_MINS: '2'
       with:
-        path: ${{ runner.temp }}/pr-agent-venv
+        path: ${{ steps.pr-agent-key.outputs.path }}
         key: ${{ steps.pr-agent-key.outputs.key }}
 
     - name: Install the released PR-Agent
@@ -111,14 +112,24 @@ runs:
         PR_AGENT_VENV: ${{ runner.temp }}/pr-agent-venv
         PR_AGENT_LOCK_SHA: ${{ steps.pr-agent-key.outputs.lock_sha }}
         PR_AGENT_CACHE_HIT: ${{ steps.pr-agent-cache.outputs.cache-hit }}
+        PR_AGENT_CACHE_STAGE: ${{ steps.pr-agent-key.outputs.stage }}
+        PR_AGENT_CACHE_SAVE: ${{ steps.pr-agent-key.outputs.save }}
       run: bash "$GITHUB_ACTION_PATH/../lib/install-pr-agent.sh" "$PR_AGENT_VENV"
 
     - name: Save the installed PR-Agent
-      if: steps.authorize.outputs.allowed == 'true' && inputs.authorize-only != 'true' && steps.pr-agent-cache.outputs.cache-hit != 'true'
+      if: steps.authorize.outputs.allowed == 'true' && inputs.authorize-only != 'true' && steps.pr-agent-cache.outputs.cache-hit != 'true' && steps.pr-agent-key.outputs.save == 'true'
       uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
       with:
-        path: ${{ runner.temp }}/pr-agent-venv
+        path: ${{ steps.pr-agent-key.outputs.path }}
         key: ${{ steps.pr-agent-key.outputs.key }}
+
+    # Neither a saved copy nor a partial restore stays in a self-hosted workspace.
+    - name: Remove the PR-Agent cache stage
+      if: always() && steps.authorize.outputs.allowed == 'true' && inputs.authorize-only != 'true' && steps.pr-agent-key.outputs.stage != ''
+      shell: bash
+      env:
+        PR_AGENT_CACHE_STAGE: ${{ steps.pr-agent-key.outputs.stage }}
+      run: rm -rf "$PR_AGENT_CACHE_STAGE"
 
     - name: Load accepted baseline or the period's qualified reviewer
       id: select
