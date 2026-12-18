@@ -103,16 +103,19 @@ jobs, hosted or self-hosted, restore it in a few seconds.
 [`lib/pr-agent-cache-key.sh`](lib/pr-agent-cache-key.sh) keys it on the
 install script, `lib/pr-agent.env`, upstream's `uv.lock` at the release tag
 (fetched each run, so a moved tag never reuses an old install), the exact
-interpreter, the runner kind (hosted or self-hosted) and a hash of the
-caller's OpenRouter key. The install script keeps a restored virtualenv only
-after a complete cache hit that holds this release built from that lock;
-anything else is rebuilt. Who can write what `/review` restores: GitHub keeps
-each repository's caches apart and lets a run read only its own branch's and
-the default branch's, so other repositories and pull request branches cannot;
-and because the key needs the OpenRouter key, a default-branch job that does
-not hold that secret cannot name the entry either. A job that does hold it can,
-so keep it to the review, renew and calibrate jobs. Restoring and saving are
-best effort; a miss or a cache outage just installs as before.
+interpreter and the runner kind (hosted or self-hosted). After each install
+[`lib/venv-hmac.py`](lib/venv-hmac.py) signs every file in the virtualenv
+with an HMAC keyed by the caller's OpenRouter key, and a restore is reused
+only after an exact, complete cache hit whose signature checks out (before
+anything in it runs) and which holds this release built from that lock;
+anything else is rebuilt, and with no OpenRouter key nothing is reused.
+GitHub keeps each repository's caches apart and lets a run read only its own
+branch's and the default branch's, so other repositories and pull request
+branches cannot write what `/review` restores. A default-branch job that runs
+unreviewed code could still write an entry, since cache keys appear in logs,
+but without the OpenRouter key it cannot sign one, so the entry is rebuilt,
+never run. Checking the signature takes about a second. Restoring and saving
+are best effort; a miss or a cache outage just installs as before.
 `review` then runs `python -I -m pr_agent.servers.github_action_runner`, the
 module PR-Agent's own GitHub Action runs, with the same settings as before;
 `renew` and `calibrate` run the evaluation observer in the same virtualenv.

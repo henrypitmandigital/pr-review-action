@@ -102,9 +102,9 @@ runs:
         python-version: ${{ steps.pins.outputs.python_version }}
 
     # The repository's own actions/cache entry for the installed PR-Agent: only
-    # this repository's jobs that hold its OpenRouter key can name the entry
-    # (lib/pr-agent-cache-key.sh), unlike a cache shared on the runner. A
-    # complete restore skips the install; anything else is rebuilt.
+    # this repository can write it, and the install script reuses a restore
+    # only when its signature, made with the OpenRouter key, checks out
+    # (lib/venv-hmac.py). Anything else is rebuilt.
     - name: PR-Agent cache key
       if: inputs.mode == 'calibrate'
       id: pr-agent-key
@@ -136,13 +136,14 @@ runs:
         PR_AGENT_VENV: ${{ runner.temp }}/pr-agent-venv
         PR_AGENT_LOCK_SHA: ${{ steps.pr-agent-key.outputs.lock_sha }}
         PR_AGENT_CACHE_HIT: ${{ steps.pr-agent-cache.outputs.cache-hit }}
+        PR_AGENT_CACHE_SECRET: ${{ inputs.openrouter-api-key }}
       run: |
         npm install --prefix "$SDK_DIRECTORY" --ignore-scripts --no-audit --no-fund --package-lock=false "$SDK"
         # The released PR-Agent from PyPI with upstream's lock, in a virtualenv
         # outside the workspace, as review installs it.
         bash "$GITHUB_ACTION_PATH/../lib/install-pr-agent.sh" "$PR_AGENT_VENV"
         # No keys for this preflight: the released package's retry bound.
-        "$PR_AGENT_VENV/bin/python" -I -c 'from pr_agent.algo.ai_handlers.litellm_ai_handler import MODEL_RETRIES; assert MODEL_RETRIES <= 2'
+        "$PR_AGENT_VENV/bin/python" -I -B -c 'from pr_agent.algo.ai_handlers.litellm_ai_handler import MODEL_RETRIES; assert MODEL_RETRIES <= 2'
 
     - name: Save the installed PR-Agent
       if: inputs.mode == 'calibrate' && steps.pr-agent-cache.outputs.cache-hit != 'true'

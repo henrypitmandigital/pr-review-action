@@ -5,9 +5,9 @@
 # release tag (fetched now, so a moved tag never reuses an old install) and the
 # exact interpreter, machine and runner kind (hosted or self-hosted), so any
 # change installs afresh. It also mixes in a hash of PR_AGENT_CACHE_SECRET (the
-# caller's OpenRouter key): only jobs that hold that secret can compute the key,
-# so code that runs in some other default-branch job cannot fill an entry
-# before a trusted job does. The secret itself is never printed.
+# caller's OpenRouter key), so rotating that key starts a new entry. Keys show
+# in logs, so this is not what protects a restore: lib/venv-hmac.py is. The
+# secret itself is never printed.
 # Run from runner.temp after actions/setup-python; Python runs isolated (-I).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
