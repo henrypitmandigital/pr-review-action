@@ -108,15 +108,19 @@ keeps a restored virtualenv only after an exact, complete cache hit that holds
 this release built from that lock; anything else is rebuilt.
 
 Who can change what a restore runs: GitHub keeps each repository's caches
-apart and lets a run read only its own branch's and the default branch's, so
-other repositories and pull request branches cannot. Any job that runs on the
+apart and lets a run read only its own branch's, its pull request's base
+branch's and the default branch's, so other repositories and pull request
+branches cannot write what the default branch restores. Any job that runs on the
 default branch can write it, and a cache restore can write files anywhere the
 runner user can, not only into the cached path, so no check inside the job can
 stand in for that. A restore is therefore trusted exactly as far as every job
 on the calling repository's default branch: none of them may run unreviewed
 code (for example a dispatched workflow that checks out and runs a commit
-before confirming it is on the default branch). The same holds for every
-other cache those jobs restore. Restoring and saving are best effort; a miss
+before confirming it is on the default branch). On a self-hosted runner the
+trust also extends to every job that can run on that host, since such a job
+can change a virtualenv before it is saved; after an incident on the host,
+delete the repository's caches (`gh cache delete --all`). The same holds for
+every other cache those jobs restore. Restoring and saving are best effort; a miss
 or a cache outage just installs as before.
 `review` then runs `python -I -m pr_agent.servers.github_action_runner`, the
 module PR-Agent's own GitHub Action runs, with the same settings as before;
