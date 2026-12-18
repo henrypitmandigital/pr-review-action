@@ -91,8 +91,8 @@ runs:
       run: |
         node --input-type=module -e '
           const { TYPESAFE_SDK } = await import("./gate.mjs");
-          const { PR_AGENT_VERSION, PYTHON_VERSION } = await import("./pr-agent-run.mjs");
-          console.log(`pr_agent_version=${PR_AGENT_VERSION}\npython_version=${PYTHON_VERSION}\nsdk=${TYPESAFE_SDK}`);
+          const { PYTHON_VERSION } = await import("./pr-agent-run.mjs");
+          console.log(`python_version=${PYTHON_VERSION}\nsdk=${TYPESAFE_SDK}`);
         ' >> "$GITHUB_OUTPUT"
 
     - name: Set up Python
@@ -104,18 +104,20 @@ runs:
     - name: Prepare PR-Agent runtime and official TypeSafe SDK
       if: inputs.mode == 'calibrate'
       shell: bash
+      # runner.temp, never the reused workspace: nothing there can shadow a
+      # module the installers or preflight import.
+      working-directory: ${{ runner.temp }}
       env:
         SDK_DIRECTORY: ${{ runner.temp }}/typesafe-sdk-${{ github.run_id }}
         SDK: ${{ steps.pins.outputs.sdk }}
-        PR_AGENT_VERSION: ${{ steps.pins.outputs.pr_agent_version }}
         PR_AGENT_VENV: ${{ runner.temp }}/pr-agent-venv
       run: |
         npm install --prefix "$SDK_DIRECTORY" --ignore-scripts --no-audit --no-fund --package-lock=false "$SDK"
-        # The released PR-Agent from PyPI, in a virtualenv outside the workspace.
-        python -m venv "$PR_AGENT_VENV"
-        "$PR_AGENT_VENV/bin/python" -m pip install --disable-pip-version-check --quiet "pr-agent==$PR_AGENT_VERSION"
+        # The released PR-Agent from PyPI with upstream's lock, in a virtualenv
+        # outside the workspace, as review installs it.
+        bash "$GITHUB_ACTION_PATH/../lib/install-pr-agent.sh" "$PR_AGENT_VENV"
         # No keys for this preflight: the released package's retry bound.
-        "$PR_AGENT_VENV/bin/python" -P -c 'from pr_agent.algo.ai_handlers.litellm_ai_handler import MODEL_RETRIES; assert MODEL_RETRIES <= 2'
+        "$PR_AGENT_VENV/bin/python" -I -c 'from pr_agent.algo.ai_handlers.litellm_ai_handler import MODEL_RETRIES; assert MODEL_RETRIES <= 2'
 
     - name: Execute the explicitly budgeted calibration
       if: inputs.mode == 'calibrate'

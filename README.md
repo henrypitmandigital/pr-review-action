@@ -82,35 +82,49 @@ Controls carried by every repository:
    - `renew` takes `package-manager: pnpm` where npm must not be used (pnpm
      must already be on PATH).
 6. **Workflows.** Copy the three files in [`examples/`](examples/) into
-   `.github/workflows/` and replace `OWNER` with the account hosting these
-   actions. Adjust `runs-on`, `environment` or timeouts as the
+   `.github/workflows/`, replace `OWNER` with the account hosting these
+   actions and `COMMIT_SHA` with the full commit SHA you pin. Adjust `runs-on`, `environment` or timeouts as the
    repository's own rules require; the actions do not depend on them.
 7. **`.pr_agent.toml` (optional).** Native PR-Agent settings; the `checks`
    action rejects unknown keys and values that disagree with the config.
 
 ## PR-Agent runtime
 
-PR-Agent runs natively, with no Docker: each job that needs it sets up Python
-with `actions/setup-python`, creates a virtualenv under `runner.temp` (outside
-the workspace) and runs `pip install pr-agent==<version>`, the released package
-from PyPI. `review` then runs `python -P -m pr_agent.servers.github_action_runner`,
-the module PR-Agent's own GitHub Action runs, with the same settings as before;
-`renew` and `calibrate` run the evaluation observer in the same virtualenv. The
-version and the Python minor are in [`lib/pr-agent.env`](lib/pr-agent.env);
-upgrading PR-Agent is a change to `pr_agent_version` there (and `SOURCE_SHA` in
-`lib/gate.mjs`, the matching source commit the config compatibility check
-reads). Runners need network access to PyPI and, for setup-python's first
-install of a Python version, to GitHub; GitHub-hosted and self-hosted Linux x64
-runners both work. Evidence keys name this runtime, so changing either value
-re-evaluates rather than reusing earlier evidence.
+PR-Agent runs natively, with no Docker, exactly as released: each job that needs
+it sets up Python with `actions/setup-python` and runs
+[`lib/install-pr-agent.sh`](lib/install-pr-agent.sh), which creates a fresh
+virtualenv under `runner.temp` (outside the workspace) and installs
+`pr-agent==<version>` from PyPI with the dependency set upstream locks for that
+release: its `uv.lock` at the release tag, exported by the uv version that
+release's `pyproject.toml` requires and installed with `--require-hashes`.
+`review` then runs `python -I -m pr_agent.servers.github_action_runner`, the
+module PR-Agent's own GitHub Action runs, with the same settings as before;
+`renew` and `calibrate` run the evaluation observer in the same virtualenv.
+The `checks` action reads the released wheel (unpacked, never imported) to
+validate `.pr_agent.toml`.
+
+Every Python runs isolated (`-I`) from `runner.temp`, so nothing in a reused
+self-hosted workspace can shadow a module, and PR-Agent's config loader, which
+walks up from the working directory to a `.git`, never reads a checkout's
+`pyproject.toml`.
+
+The PR-Agent version and the Python minor (3.12: tested upstream, preinstalled
+on GitHub-hosted runners and in the self-hosted pool's tool cache) are in
+[`lib/pr-agent.env`](lib/pr-agent.env); upgrading PR-Agent is a change to
+`pr_agent_version` there, and nothing else. Runners need network access to
+PyPI, `raw.githubusercontent.com` and, for setup-python's first install of a
+Python version, GitHub. Evidence keys name the version, the Python minor and
+the sha256 of the installed lock, so any change re-evaluates rather than
+reusing earlier evidence.
 
 ## Versioning
 
-Callers pin `@v1` (or a full commit SHA). Changes land on `main` through pull
-requests with green CI; `v1` moves only to a reviewed `main` commit, and a
-breaking change gets `v2`. Changing reviewer code, the evaluated profile or a
-repository's fixtures changes the stored fingerprints, so an existing
-qualified policy is ignored and the baseline reviews until the next renewal.
+Callers pin a full commit SHA of this repository; it has no release tags.
+Changes land on `main` through pull requests with green CI, and a caller moves
+to a new reviewed `main` commit by changing its SHA. Changing reviewer code,
+the evaluated profile, the PR-Agent runtime or a repository's fixtures changes
+the stored fingerprints, so an existing qualified policy is ignored and the
+baseline reviews until the next renewal.
 
 ## Development
 

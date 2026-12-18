@@ -63,6 +63,32 @@ runs:
         sparse-checkout: ${{ inputs.config-dir }}
         sparse-checkout-cone-mode: false
 
+    # The released PR-Agent, installed natively from PyPI into a virtualenv
+    # outside the workspace, with upstream's own lock for that release
+    # (lib/pr-agent.env, lib/install-pr-agent.sh). No container. Installed
+    # before selection, whose evidence keys name the installed lock. Every
+    # Python here runs isolated (-I) from runner.temp, so nothing in the
+    # reused workspace is ever on its import path.
+    - name: Pinned PR-Agent release
+      id: runtime
+      if: steps.authorize.outputs.allowed == 'true' && inputs.authorize-only != 'true'
+      shell: bash
+      run: grep -E '^[a-z_]+=' "$GITHUB_ACTION_PATH/../lib/pr-agent.env" >> "$GITHUB_OUTPUT"
+
+    - name: Set up Python
+      if: steps.authorize.outputs.allowed == 'true' && inputs.authorize-only != 'true'
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: ${{ steps.runtime.outputs.python_version }}
+
+    - name: Install the released PR-Agent
+      if: steps.authorize.outputs.allowed == 'true' && inputs.authorize-only != 'true'
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      env:
+        PR_AGENT_VENV: ${{ runner.temp }}/pr-agent-venv
+      run: bash "$GITHUB_ACTION_PATH/../lib/install-pr-agent.sh" "$PR_AGENT_VENV"
+
     - name: Load accepted baseline or the period's qualified reviewer
       id: select
       if: steps.authorize.outputs.allowed == 'true' && inputs.authorize-only != 'true'
@@ -71,6 +97,7 @@ runs:
         PR_REVIEW_LIB: ${{ github.action_path }}/../lib
         PR_REVIEW_CONFIG: .pr-review/trusted/${{ inputs.config-dir }}/config.json
         PR_REVIEW_MAX_CALL_USD: ${{ inputs.max-call-usd }}
+        PR_AGENT_VENV: ${{ runner.temp }}/pr-agent-venv
       with:
         github-token: ${{ inputs.github-token }}
         script: |
@@ -89,37 +116,16 @@ runs:
             core.setFailed(`PR-review config invalid: ${error.message}. No PR-Agent review was invoked.`);
           }
 
-    # The released PR-Agent, installed natively from PyPI into a virtualenv
-    # outside the workspace (version: lib/pr-agent.env). No container.
-    - name: Pinned PR-Agent release
-      id: runtime
-      if: steps.authorize.outputs.allowed == 'true' && inputs.authorize-only != 'true' && steps.select.outputs.model != ''
-      shell: bash
-      run: grep -E '^[a-z_]+=' "$GITHUB_ACTION_PATH/../lib/pr-agent.env" >> "$GITHUB_OUTPUT"
-
-    - name: Set up Python
-      if: steps.authorize.outputs.allowed == 'true' && inputs.authorize-only != 'true' && steps.select.outputs.model != ''
-      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-      with:
-        python-version: ${{ steps.runtime.outputs.python_version }}
-
-    - name: Install the released PR-Agent
-      if: steps.authorize.outputs.allowed == 'true' && inputs.authorize-only != 'true' && steps.select.outputs.model != ''
-      shell: bash
-      env:
-        PR_AGENT_VERSION: ${{ steps.runtime.outputs.pr_agent_version }}
-        PR_AGENT_VENV: ${{ runner.temp }}/pr-agent-venv
-      run: |
-        python -m venv "$PR_AGENT_VENV"
-        "$PR_AGENT_VENV/bin/python" -m pip install --disable-pip-version-check --quiet "pr-agent==$PR_AGENT_VERSION"
-
     # PR-Agent reads PR contents via GitHub, never executes them. This is the
-    # module PR-Agent's own GitHub Action runs; -P keeps the workspace off its
-    # import path.
+    # module PR-Agent's own GitHub Action runs. It runs isolated (-I) from
+    # runner.temp, which holds no .git: PR-Agent's config loader walks up from
+    # the working directory to a .git and would load a checkout's
+    # pyproject.toml [tool.pr-agent]. It reads the event from GITHUB_EVENT_PATH.
     - name: Review with PR-Agent through OpenRouter
       if: steps.authorize.outputs.allowed == 'true' && inputs.authorize-only != 'true' && steps.select.outputs.model != ''
       shell: bash
-      run: '"$PR_AGENT_VENV/bin/python" -P -m pr_agent.servers.github_action_runner'
+      working-directory: ${{ runner.temp }}
+      run: '"$PR_AGENT_VENV/bin/python" -I -m pr_agent.servers.github_action_runner'
       env:
         CONFIG__OUTPUT_RUN_DETAILS: 'true'
         CONFIG__FALLBACK_MODELS: '[]'
@@ -139,7 +145,7 @@ runs:
         CONFIG__USE_GLOBAL_SETTINGS_FILE: 'false'
         CONFIG__ENABLE_PER_DIRECTORY_SETTINGS: 'false'
         CONFIG__ENABLE_AUTO_APPROVAL: 'false'
-        # Native v0.46.0 control: inference failure must fail the action.
+        # Native PR-Agent control: inference failure must fail the action.
         CONFIG__PROPAGATE_TOOL_ERRORS: 'true'
         CONFIG__NUM_RETRIES: '0'
         CONFIG__RETRY_SAME_MODEL_ON_TIMEOUT: 'false'

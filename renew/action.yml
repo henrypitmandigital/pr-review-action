@@ -92,8 +92,7 @@ runs:
           const lib = (f) => pathToFileURL(path.join(process.env.PR_REVIEW_LIB, f)).href;
           const { beginRenewal } = await import(lib('renew-policy.mjs'));
           const { TYPESAFE_SDK } = await import(lib('gate.mjs'));
-          const { PR_AGENT_VERSION, PYTHON_VERSION } = await import(lib('pr-agent-run.mjs'));
-          core.setOutput('pr_agent_version', PR_AGENT_VERSION);
+          const { PYTHON_VERSION } = await import(lib('pr-agent-run.mjs'));
           core.setOutput('python_version', PYTHON_VERSION);
           core.setOutput('sdk', TYPESAFE_SDK);
           await beginRenewal({ github, context, core, resumeRunId: process.env.RESUME_RUN_ID });
@@ -107,10 +106,12 @@ runs:
     - name: Prepare PR-Agent runtime and official TypeSafe SDK
       if: steps.claim.outputs.due == 'true'
       shell: bash
+      # runner.temp, never the reused workspace: nothing there can shadow a
+      # module the installers or preflights import.
+      working-directory: ${{ runner.temp }}
       env:
         SDK_DIRECTORY: ${{ runner.temp }}/typesafe-sdk-${{ github.run_id }}-${{ github.run_attempt }}
         SDK: ${{ steps.claim.outputs.sdk }}
-        PR_AGENT_VERSION: ${{ steps.claim.outputs.pr_agent_version }}
         PR_AGENT_VENV: ${{ runner.temp }}/pr-agent-venv
         EVALUATION_READY: ${{ steps.claim.outputs.evaluation_ready }}
         PACKAGE_MANAGER: ${{ inputs.package-manager }}
@@ -123,12 +124,12 @@ runs:
           *) echo "::error::package-manager must be npm or pnpm"; exit 1 ;;
         esac
         if [ "$EVALUATION_READY" = 'true' ]; then
-          # The released PR-Agent from PyPI, in a virtualenv outside the workspace.
-          python -m venv "$PR_AGENT_VENV"
-          "$PR_AGENT_VENV/bin/python" -m pip install --disable-pip-version-check --quiet "pr-agent==$PR_AGENT_VERSION"
+          # The released PR-Agent from PyPI with upstream's lock, in a virtualenv
+          # outside the workspace, as review installs it.
+          bash "$GITHUB_ACTION_PATH/../lib/install-pr-agent.sh" "$PR_AGENT_VENV"
           # No keys for this preflight: the released package's retry bound and CLI.
-          "$PR_AGENT_VENV/bin/python" -P -c 'from pr_agent.algo.ai_handlers.litellm_ai_handler import MODEL_RETRIES; assert MODEL_RETRIES <= 2'
-          "$PR_AGENT_VENV/bin/python" -P -m pr_agent.cli --help
+          "$PR_AGENT_VENV/bin/python" -I -c 'from pr_agent.algo.ai_handlers.litellm_ai_handler import MODEL_RETRIES; assert MODEL_RETRIES <= 2'
+          "$PR_AGENT_VENV/bin/python" -I -m pr_agent.cli --help
         fi
 
     - name: Research, evaluate and publish the period's reviewer
