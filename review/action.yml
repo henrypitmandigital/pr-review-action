@@ -123,6 +123,14 @@ runs:
         path: ${{ steps.pr-agent-key.outputs.path }}
         key: ${{ steps.pr-agent-key.outputs.key }}
 
+    # Neither a saved copy nor a partial restore stays in a self-hosted workspace.
+    - name: Remove the PR-Agent cache stage
+      if: always() && steps.authorize.outputs.allowed == 'true' && inputs.authorize-only != 'true' && steps.pr-agent-key.outputs.stage != ''
+      shell: bash
+      env:
+        PR_AGENT_CACHE_STAGE: ${{ steps.pr-agent-key.outputs.stage }}
+      run: rm -rf "$PR_AGENT_CACHE_STAGE"
+
     - name: Load accepted baseline or the period's qualified reviewer
       id: select
       if: steps.authorize.outputs.allowed == 'true' && inputs.authorize-only != 'true'

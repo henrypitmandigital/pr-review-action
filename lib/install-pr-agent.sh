@@ -4,9 +4,10 @@
 # tag, exported by the uv version that release requires, installed with
 # hashes. Nothing here changes from one PR-Agent release to the next.
 #
-# The actions restore <venv> first from the repository's own actions/cache
-# entry, keyed by lib/pr-agent-cache-key.sh on this script, pr-agent.env,
-# upstream's uv.lock and the exact interpreter. A restored <venv> is kept only
+# The actions first restore the repository's own actions/cache entry into a
+# stage, which this script moves to <venv>; the entry is keyed by
+# lib/pr-agent-cache-key.sh on this script, pr-agent.env, upstream's uv.lock
+# and the exact interpreter. A restored <venv> is kept only
 # when it holds this release built from that lock (PR_AGENT_LOCK_SHA, from the
 # key script) and actions/cache reported an exact, complete hit
 # (PR_AGENT_CACHE_HIT=true); anything else is rebuilt from scratch.

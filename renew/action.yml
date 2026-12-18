@@ -165,6 +165,14 @@ runs:
         path: ${{ steps.pr-agent-key.outputs.path }}
         key: ${{ steps.pr-agent-key.outputs.key }}
 
+    # Neither a saved copy nor a partial restore stays in a self-hosted workspace.
+    - name: Remove the PR-Agent cache stage
+      if: always() && steps.claim.outputs.due == 'true' && steps.claim.outputs.evaluation_ready == 'true' && steps.pr-agent-key.outputs.stage != ''
+      shell: bash
+      env:
+        PR_AGENT_CACHE_STAGE: ${{ steps.pr-agent-key.outputs.stage }}
+      run: rm -rf "$PR_AGENT_CACHE_STAGE"
+
     - name: Research, evaluate and publish the period's reviewer
       if: steps.claim.outputs.due == 'true'
       uses: actions/github-script@v8

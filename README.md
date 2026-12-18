@@ -85,7 +85,9 @@ Controls carried by every repository:
 6. **Workflows.** Copy the workflow files in [`examples/`](examples/) into
    `.github/workflows/`, replace `OWNER` with the account hosting these
    actions and `COMMIT_SHA` with the full commit SHA you pin. Adjust `runs-on`, `environment` or timeouts as the
-   repository's own rules require; the actions do not depend on them.
+   repository's own rules require, but run `prepare` on the same kind of
+   runner as `review` (the same `runs-on`, or the same expression where a
+   variable picks the runners), or what it caches is never restored.
 7. **`.pr_agent.toml` (optional).** Native PR-Agent settings; the `checks`
    action rejects unknown keys and values that disagree with the config.
 
@@ -111,7 +113,14 @@ it before any restore, the install script moves a restored virtualenv from
 there into `runner.temp` before anything runs it, and copies a fresh install
 there only when the run may save. An entry saved on one runner so restores on
 every runner of the same kind, and runs from wherever it lands, because
-PR-Agent is only started as `<venv>/bin/python -I -m`.
+PR-Agent is only started as `<venv>/bin/python -I -m`. "The same kind" means
+the same key: GitHub-hosted runners on one image, or self-hosted runners that
+share one tool cache (`RUNNER_TOOL_CACHE`) and so one Python build. Self-hosted
+runners each with their own tool cache get a key per runner, and `prepare`
+fills only its own. The key also changes when GitHub's images update Python,
+so for a day or so after an update hosted runs may install afresh. The stage
+is removed again at the end of each run, so no second copy of the virtualenv
+stays in a self-hosted workspace.
 [`lib/pr-agent-cache-key.sh`](lib/pr-agent-cache-key.sh) keys it on the
 install script, `lib/pr-agent.env`, upstream's `uv.lock` at the release tag
 (fetched each run, so a moved tag never reuses an old install), the exact
