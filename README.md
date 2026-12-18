@@ -104,12 +104,14 @@ GitHub-hosted runner, about two minutes on a busy self-hosted one). GitHub
 gives `issue_comment` runs read-only cache access, so `/review` never saves:
 the `prepare` action, run on `push`, a daily `schedule` and
 `workflow_dispatch`, fills the cache and keeps it from expiring.
-The entry is cached under the relative path `../../_temp/pr-agent-venv`, which
-is `runner.temp/pr-agent-venv` on every runner (each self-hosted pool has its
-own `runner.temp`, and actions/cache keeps the path as written), so an entry
-saved on one runner restores on any other; the virtualenv runs from wherever
-it lands because PR-Agent is only started as `<venv>/bin/python -I -m`. A runner
-whose layout differs neither restores nor saves, and installs as before.
+actions/cache keeps each entry's path as written and refuses a path with
+`..`, and each self-hosted pool has its own `runner.temp`, so the entry is
+staged under the one workspace path `.pr-agent-cache`: the key script empties
+it before any restore, the install script moves a restored virtualenv from
+there into `runner.temp` before anything runs it, and copies a fresh install
+there only when the run may save. An entry saved on one runner so restores on
+every runner of the same kind, and runs from wherever it lands, because
+PR-Agent is only started as `<venv>/bin/python -I -m`.
 [`lib/pr-agent-cache-key.sh`](lib/pr-agent-cache-key.sh) keys it on the
 install script, `lib/pr-agent.env`, upstream's `uv.lock` at the release tag
 (fetched each run, so a moved tag never reuses an old install), the exact

@@ -95,7 +95,7 @@ runs:
       run: bash "$GITHUB_ACTION_PATH/../lib/pr-agent-cache-key.sh"
 
     - name: Restore the installed PR-Agent
-      if: steps.authorize.outputs.allowed == 'true' && inputs.authorize-only != 'true' && steps.pr-agent-key.outputs.cacheable == 'true'
+      if: steps.authorize.outputs.allowed == 'true' && inputs.authorize-only != 'true'
       id: pr-agent-cache
       uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
       env:
@@ -112,10 +112,12 @@ runs:
         PR_AGENT_VENV: ${{ runner.temp }}/pr-agent-venv
         PR_AGENT_LOCK_SHA: ${{ steps.pr-agent-key.outputs.lock_sha }}
         PR_AGENT_CACHE_HIT: ${{ steps.pr-agent-cache.outputs.cache-hit }}
+        PR_AGENT_CACHE_STAGE: ${{ steps.pr-agent-key.outputs.stage }}
+        PR_AGENT_CACHE_SAVE: ${{ steps.pr-agent-key.outputs.save }}
       run: bash "$GITHUB_ACTION_PATH/../lib/install-pr-agent.sh" "$PR_AGENT_VENV"
 
     - name: Save the installed PR-Agent
-      if: steps.authorize.outputs.allowed == 'true' && inputs.authorize-only != 'true' && steps.pr-agent-cache.outputs.cache-hit != 'true' && steps.pr-agent-key.outputs.cacheable == 'true' && contains(fromJSON('["push","schedule","workflow_dispatch","repository_dispatch"]'), github.event_name)
+      if: steps.authorize.outputs.allowed == 'true' && inputs.authorize-only != 'true' && steps.pr-agent-cache.outputs.cache-hit != 'true' && steps.pr-agent-key.outputs.save == 'true'
       uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
       with:
         path: ${{ steps.pr-agent-key.outputs.path }}
