@@ -91,20 +91,18 @@ runs:
           const path = require('node:path');
           const lib = (f) => pathToFileURL(path.join(process.env.PR_REVIEW_LIB, f)).href;
           const { beginRenewal } = await import(lib('renew-policy.mjs'));
-          const { SOURCE_SHA, EVAL_IMAGE, TYPESAFE_SDK } = await import(lib('gate.mjs'));
-          core.setOutput('source_sha', SOURCE_SHA);
-          core.setOutput('image', EVAL_IMAGE);
+          const { TYPESAFE_SDK } = await import(lib('gate.mjs'));
+          const { PR_AGENT_VERSION, PYTHON_VERSION } = await import(lib('pr-agent-run.mjs'));
+          core.setOutput('pr_agent_version', PR_AGENT_VERSION);
+          core.setOutput('python_version', PYTHON_VERSION);
           core.setOutput('sdk', TYPESAFE_SDK);
           await beginRenewal({ github, context, core, resumeRunId: process.env.RESUME_RUN_ID });
 
-    - name: Checkout pinned official PR-Agent source
+    - name: Set up Python
       if: steps.claim.outputs.due == 'true' && steps.claim.outputs.evaluation_ready == 'true'
-      uses: actions/checkout@v5
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
-        repository: The-PR-Agent/pr-agent
-        ref: ${{ steps.claim.outputs.source_sha }}
-        path: .pr-review/pr-agent
-        persist-credentials: false
+        python-version: ${{ steps.claim.outputs.python_version }}
 
     - name: Prepare PR-Agent runtime and official TypeSafe SDK
       if: steps.claim.outputs.due == 'true'
@@ -112,8 +110,8 @@ runs:
       env:
         SDK_DIRECTORY: ${{ runner.temp }}/typesafe-sdk-${{ github.run_id }}-${{ github.run_attempt }}
         SDK: ${{ steps.claim.outputs.sdk }}
-        EVAL_IMAGE: ${{ steps.claim.outputs.image }}
-        SOURCE: ${{ github.workspace }}/.pr-review/pr-agent
+        PR_AGENT_VERSION: ${{ steps.claim.outputs.pr_agent_version }}
+        PR_AGENT_VENV: ${{ runner.temp }}/pr-agent-venv
         EVALUATION_READY: ${{ steps.claim.outputs.evaluation_ready }}
         PACKAGE_MANAGER: ${{ inputs.package-manager }}
       run: |
@@ -125,11 +123,12 @@ runs:
           *) echo "::error::package-manager must be npm or pnpm"; exit 1 ;;
         esac
         if [ "$EVALUATION_READY" = 'true' ]; then
-          docker pull "$EVAL_IMAGE"
-          # No keys for this preflight. Source is the pinned v0.46.0 package;
-          # image dependencies are digest-recorded and must support that source.
-          docker run --rm -v "$SOURCE:/opt/pr-agent:ro" -e PYTHONPATH=/opt/pr-agent --entrypoint python "$EVAL_IMAGE" -c 'from pr_agent.algo.ai_handlers.litellm_ai_handler import MODEL_RETRIES; assert MODEL_RETRIES <= 2'
-          docker run --rm -v "$SOURCE:/opt/pr-agent:ro" -e PYTHONPATH=/opt/pr-agent --entrypoint python "$EVAL_IMAGE" -m pr_agent.cli --help
+          # The released PR-Agent from PyPI, in a virtualenv outside the workspace.
+          python -m venv "$PR_AGENT_VENV"
+          "$PR_AGENT_VENV/bin/python" -m pip install --disable-pip-version-check --quiet "pr-agent==$PR_AGENT_VERSION"
+          # No keys for this preflight: the released package's retry bound and CLI.
+          "$PR_AGENT_VENV/bin/python" -P -c 'from pr_agent.algo.ai_handlers.litellm_ai_handler import MODEL_RETRIES; assert MODEL_RETRIES <= 2'
+          "$PR_AGENT_VENV/bin/python" -P -m pr_agent.cli --help
         fi
 
     - name: Research, evaluate and publish the period's reviewer
@@ -140,8 +139,7 @@ runs:
         PR_REVIEW_CONFIG: .pr-review/trusted/${{ inputs.config-dir }}/config.json
         PR_REVIEW_MAX_CALL_USD: ${{ inputs.max-call-usd }}
         PR_REVIEW_OUTPUT_DIR: ${{ runner.temp }}/research-output-${{ github.run_id }}
-        PR_AGENT_SOURCE_DIR: ${{ github.workspace }}/.pr-review/pr-agent
-        PR_AGENT_EVAL_IMAGE: ${{ steps.claim.outputs.image }}
+        PR_AGENT_VENV: ${{ runner.temp }}/pr-agent-venv
         SDK_DIRECTORY: ${{ runner.temp }}/typesafe-sdk-${{ github.run_id }}-${{ github.run_attempt }}
         TYPESAFE_API_KEY: ${{ inputs.typesafe-api-key }}
         OPENROUTER_API_KEY: ${{ inputs.openrouter-api-key }}

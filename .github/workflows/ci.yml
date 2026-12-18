@@ -31,3 +31,58 @@ jobs:
           persist-credentials: false
       - name: Compatibility against the pinned source
         run: python3 lib/compatibility.py .pr-review/pr-agent test/example/pr_agent.toml test/example/config.json
+
+  # The released PR-Agent, installed natively as review, renew and calibrate
+  # install it, then exercised with no keys: preflight, CLI, the GitHub Action
+  # entrypoint, and one fixture through the evaluation harness (fails closed).
+  native-pr-agent:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Pinned PR-Agent release
+        id: runtime
+        run: grep -E '^[a-z_]+=' lib/pr-agent.env >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ steps.runtime.outputs.python_version }}
+      - name: Install the released PR-Agent
+        env:
+          PR_AGENT_VERSION: ${{ steps.runtime.outputs.pr_agent_version }}
+          PR_AGENT_VENV: ${{ runner.temp }}/pr-agent-venv
+        run: |
+          python -m venv "$PR_AGENT_VENV"
+          "$PR_AGENT_VENV/bin/python" -m pip install --disable-pip-version-check --quiet "pr-agent==$PR_AGENT_VERSION"
+          "$PR_AGENT_VENV/bin/python" -m pip show pr-agent | grep -x "Version: $PR_AGENT_VERSION"
+          "$PR_AGENT_VENV/bin/python" --version
+      - name: Keyless preflight, CLI and GitHub Action entrypoint
+        env:
+          PR_AGENT_VENV: ${{ runner.temp }}/pr-agent-venv
+          LITELLM_LOCAL_MODEL_COST_MAP: 'True'
+        run: |
+          "$PR_AGENT_VENV/bin/python" -P -c 'from pr_agent.algo.ai_handlers.litellm_ai_handler import MODEL_RETRIES; assert MODEL_RETRIES <= 2'
+          "$PR_AGENT_VENV/bin/python" -P -m pr_agent.cli --help > /dev/null
+          # With no event it must stop at the released runner's own first check.
+          env -u GITHUB_EVENT_NAME "$PR_AGENT_VENV/bin/python" -P -m pr_agent.servers.github_action_runner | grep -x 'GITHUB_EVENT_NAME not set'
+      - name: Keyless fixture through the native evaluation harness
+        env:
+          PR_AGENT_VENV: ${{ runner.temp }}/pr-agent-venv
+          PR_REVIEW_CONFIG: test/example/config.json
+        run: |
+          node --input-type=module -e '
+            import { readFile } from "node:fs/promises";
+            const { evaluateReview } = await import("./lib/evaluate.mjs");
+            const cases = JSON.parse(await readFile("test/example/fixtures/cases.json", "utf8"));
+            const out = await evaluateReview(
+              { id: "deepseek/deepseek-v4.1-flash", reasoning_supported: true, temperature_supported: true },
+              cases[0], "ci-native-0");
+            console.log(JSON.stringify({ execution: out.execution, diagnostics: out.diagnostics }));
+            const c = out.diagnostics?.coverage?.[0];
+            if (!c || c.omitted_files !== 0 || !out.diagnostics.attempts?.length) throw new Error("PR-Agent did not run natively");
+            if (out.execution === "completed" || out.review) throw new Error("A keyless review must not complete");
+          '

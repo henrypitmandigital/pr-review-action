@@ -89,10 +89,37 @@ runs:
             core.setFailed(`PR-review config invalid: ${error.message}. No PR-Agent review was invoked.`);
           }
 
-    # PR-Agent reads PR contents via GitHub, never executes them.
+    # The released PR-Agent, installed natively from PyPI into a virtualenv
+    # outside the workspace (version: lib/pr-agent.env). No container.
+    - name: Pinned PR-Agent release
+      id: runtime
+      if: steps.authorize.outputs.allowed == 'true' && inputs.authorize-only != 'true' && steps.select.outputs.model != ''
+      shell: bash
+      run: grep -E '^[a-z_]+=' "$GITHUB_ACTION_PATH/../lib/pr-agent.env" >> "$GITHUB_OUTPUT"
+
+    - name: Set up Python
+      if: steps.authorize.outputs.allowed == 'true' && inputs.authorize-only != 'true' && steps.select.outputs.model != ''
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: ${{ steps.runtime.outputs.python_version }}
+
+    - name: Install the released PR-Agent
+      if: steps.authorize.outputs.allowed == 'true' && inputs.authorize-only != 'true' && steps.select.outputs.model != ''
+      shell: bash
+      env:
+        PR_AGENT_VERSION: ${{ steps.runtime.outputs.pr_agent_version }}
+        PR_AGENT_VENV: ${{ runner.temp }}/pr-agent-venv
+      run: |
+        python -m venv "$PR_AGENT_VENV"
+        "$PR_AGENT_VENV/bin/python" -m pip install --disable-pip-version-check --quiet "pr-agent==$PR_AGENT_VERSION"
+
+    # PR-Agent reads PR contents via GitHub, never executes them. This is the
+    # module PR-Agent's own GitHub Action runs; -P keeps the workspace off its
+    # import path.
     - name: Review with PR-Agent through OpenRouter
       if: steps.authorize.outputs.allowed == 'true' && inputs.authorize-only != 'true' && steps.select.outputs.model != ''
-      uses: The-PR-Agent/pr-agent@v0.46.0
+      shell: bash
+      run: '"$PR_AGENT_VENV/bin/python" -P -m pr_agent.servers.github_action_runner'
       env:
         CONFIG__OUTPUT_RUN_DETAILS: 'true'
         CONFIG__FALLBACK_MODELS: '[]'
@@ -122,3 +149,8 @@ runs:
         GITHUB_ACTION_CONFIG.HANDLE_PUSH_TRIGGER: 'false'
         GITHUB_ACTION_CONFIG.REVIEW_COMMANDS: '[]'
         MODEL_ROUTING__ENABLE: 'false'
+        # As PR-Agent's own action and image set them.
+        ARTIFACT_PATH: ''
+        ARTIFACT_INSTRUCTIONS: ''
+        LITELLM_LOCAL_MODEL_COST_MAP: 'True'
+        PR_AGENT_VENV: ${{ runner.temp }}/pr-agent-venv

@@ -88,6 +88,22 @@ Controls carried by every repository:
 7. **`.pr_agent.toml` (optional).** Native PR-Agent settings; the `checks`
    action rejects unknown keys and values that disagree with the config.
 
+## PR-Agent runtime
+
+PR-Agent runs natively, with no Docker: each job that needs it sets up Python
+with `actions/setup-python`, creates a virtualenv under `runner.temp` (outside
+the workspace) and runs `pip install pr-agent==<version>`, the released package
+from PyPI. `review` then runs `python -P -m pr_agent.servers.github_action_runner`,
+the module PR-Agent's own GitHub Action runs, with the same settings as before;
+`renew` and `calibrate` run the evaluation observer in the same virtualenv. The
+version and the Python minor are in [`lib/pr-agent.env`](lib/pr-agent.env);
+upgrading PR-Agent is a change to `pr_agent_version` there (and `SOURCE_SHA` in
+`lib/gate.mjs`, the matching source commit the config compatibility check
+reads). Runners need network access to PyPI and, for setup-python's first
+install of a Python version, to GitHub; GitHub-hosted and self-hosted Linux x64
+runners both work. Evidence keys name this runtime, so changing either value
+re-evaluates rather than reusing earlier evidence.
+
 ## Versioning
 
 Callers pin `@v1` (or a full commit SHA). Changes land on `main` through pull
